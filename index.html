@@ -147,6 +147,24 @@
       border-radius: 5px;
     }
 
+    #videoContainer {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background-color: #000;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      display: none;
+    }
+
+    #introVideo {
+      width: 100%;
+      height: auto;
+    }
+
     /* Sembunyikan layar secara default */
     .hidden {
       display: none;
@@ -158,6 +176,10 @@
 
   <div id="game-container">
     <canvas id="gameCanvas"></canvas>
+
+    <div id="videoContainer">
+      <video id="introVideo" src="intro.mp4" muted playsinline></video>
+    </div>
 
     <!-- Layar Awal -->
     <div id="startScreen" class="game-screen">
@@ -194,7 +216,7 @@
     </div>
   </div>
 
-  <script>
+  <!-- <script>
     // Inisialisasi elemen-elemen dari DOM
     const canvas = document.getElementById('gameCanvas');
     const ctx = canvas.getContext('2d');
@@ -467,6 +489,225 @@
 
     init();
     drawLegend(); // Panggil fungsi untuk menggambar legenda saat halaman dimuat
+  </script> -->
+  <script>
+    // Inisialisasi elemen-elemen dari DOM
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const startScreen = document.getElementById('startScreen');
+    const gameOverScreen = document.getElementById('gameOverScreen');
+    const startButton = document.getElementById('startButton');
+    const retryButton = document.getElementById('retryButton');
+    const finalScoreEl = document.getElementById('finalScore');
+    const highScoreStartEl = document.getElementById('highScoreStart');
+    const highScoreEndEl = document.getElementById('highScoreEnd');
+    // PENAMBAHAN: Inisialisasi elemen video
+    const videoContainer = document.getElementById('videoContainer');
+    const introVideo = document.getElementById('introVideo');
+
+    // Pengaturan ukuran canvas responsif dengan rasio 9:16
+    function resizeCanvas() {
+      const container = document.getElementById('game-container');
+      canvas.width = container.clientWidth;
+      canvas.height = container.clientHeight;
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    // Variabel status permainan
+    let score, lives, highScore, gameLoop;
+    let player, fallingObjects;
+    let gameState = 'start'; // 'start', 'playing', 'gameOver'
+
+    let touchLeft = false;
+    let touchRight = false;
+    const keys = { ArrowLeft: false, ArrowRight: false, a: false, d: false };
+
+    let audioCtx;
+    function initAudio() {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+
+    function playSound(type) {
+      if (!audioCtx) return;
+      const oscillator = audioCtx.createOscillator();
+      const gainNode = audioCtx.createGain();
+      oscillator.connect(gainNode);
+      gainNode.connect(audioCtx.destination);
+      gainNode.gain.setValueAtTime(0.1, audioCtx.currentTime);
+
+      switch (type) {
+        case 'prize': oscillator.type = 'square'; oscillator.frequency.setValueAtTime(600, audioCtx.currentTime); gainNode.gain.exponentialRampToValueAtTime(0.00001, audioCtx.currentTime + 0.2); break;
+        case 'obstacle': oscillator.type = 'sawtooth'; oscillator.frequency.setValueAtTime(150, audioCtx.currentTime); gainNode.gain.exponentialRampToValueAtTime(0.00001, audioCtx.currentTime + 0.4); break;
+        case 'gameOver': oscillator.type = 'triangle'; oscillator.frequency.setValueAtTime(440, audioCtx.currentTime); oscillator.frequency.exponentialRampToValueAtTime(110, audioCtx.currentTime + 1); gainNode.gain.exponentialRampToValueAtTime(0.00001, audioCtx.currentTime + 1); break;
+        case 'click': oscillator.type = 'sine'; oscillator.frequency.setValueAtTime(440, audioCtx.currentTime); gainNode.gain.exponentialRampToValueAtTime(0.00001, audioCtx.currentTime + 0.1); break;
+        case 'impact': oscillator.type = 'sawtooth'; oscillator.frequency.setValueAtTime(100, audioCtx.currentTime); gainNode.gain.exponentialRampToValueAtTime(0.00001, audioCtx.currentTime + 0.2); break;
+      }
+      oscillator.start();
+      oscillator.stop(audioCtx.currentTime + 1);
+    }
+
+    const playerWidth = canvas.width * 0.15;
+    const playerHeight = canvas.height * 0.05;
+    const groundHeight = canvas.height * 0.08;
+
+    function drawPixelArt(targetCtx, x, y, size, pixels) {
+      const pixelSize = size / pixels.length;
+      for (let row = 0; row < pixels.length; row++) {
+        for (let col = 0; col < pixels[row].length; col++) {
+          if (pixels[row][col]) {
+            targetCtx.fillStyle = pixels[row][col];
+            targetCtx.fillRect(x + col * pixelSize, y + row * pixelSize, pixelSize, pixelSize);
+          }
+        }
+      }
+    }
+
+    const assets = {
+      kado: { type: 'prize', points: 10, sprite: (t, x, y, w, h) => drawPixelArt(t, x, y, w, [[0, '#FFFF00', '#FFFF00', 0, 0], ['#FF00FF', '#FF00FF', '#FF00FF', '#FF00FF', '#FF00FF'], ['#FF00FF', '#FFFF00', '#FFFF00', '#FF00FF', '#FF00FF'], ['#FF00FF', '#FF00FF', '#FF00FF', '#FF00FF', '#FF00FF'], ['#FF00FF', '#FF00FF', '#FF00FF', '#FF00FF', '#FF00FF']]) },
+      buku: { type: 'prize', points: 10, sprite: (t, x, y, w, h) => drawPixelArt(t, x, y, w, [['#00BFFF', '#00BFFF', '#00BFFF', '#00BFFF'], ['#00BFFF', '#fff', '#fff', '#00BFFF'], ['#00BFFF', '#fff', '#fff', '#00BFFF'], ['#00BFFF', '#00BFFF', '#00BFFF', '#00BFFF']]) },
+      sandal: { type: 'prize', points: 10, sprite: (t, x, y, w, h) => drawPixelArt(t, x, y, w, [[0, '#FFFF00', '#FFFF00', 0], ['#FFFF00', '#FFFF00', '#FFFF00', '#FFFF00'], ['#FFFF00', '#FFFF00', '#FFFF00', '#FFFF00'], ['#FFFF00', '#FFFF00', '#FFFF00', '#FFFF00']]) },
+      oli: { type: 'obstacle', sprite: (t, x, y, w, h) => drawPixelArt(t, x, y, w, [[0, '#222', '#222', 0], ['#444', '#222', '#222', '#444'], ['#444', '#111', '#111', '#444'], ['#444', '#111', '#111', '#444'], [0, '#444', '#444', 0]]) },
+      batu: { type: 'obstacle', sprite: (t, x, y, w, h) => drawPixelArt(t, x, y, w, [[0, '#666', '#666', 0], ['#666', '#444', '#444', '#666'], ['#666', '#444', '#444', '#666'], [0, '#666', '#666', 0]]) }
+    };
+    const assetKeys = Object.keys(assets);
+
+    function init() {
+      score = 0; lives = 3;
+      highScore = localStorage.getItem('panjatPinangHighScore') || 0;
+      highScoreStartEl.textContent = `Skor Tertinggi: ${highScore}`;
+      highScoreEndEl.textContent = `Skor Tertinggi: ${highScore}`;
+      player = { x: canvas.width / 2 - playerWidth / 2, y: canvas.height - groundHeight - playerHeight, width: playerWidth, height: playerHeight, speed: canvas.width * 0.015 };
+      fallingObjects = [];
+      Object.keys(keys).forEach(key => keys[key] = false);
+      touchLeft = false; touchRight = false;
+    }
+
+    function spawnObject() {
+      const size = canvas.width * 0.1;
+      const x = Math.random() * (canvas.width - size);
+      const speed = (canvas.height * 0.002) + Math.random() * (canvas.height * 0.003);
+      const randomAssetKey = assetKeys[Math.floor(Math.random() * assetKeys.length)];
+      const asset = assets[randomAssetKey];
+      if (!asset) return;
+      fallingObjects.push({ x, y: -size, width: size, height: size, speed, type: asset.type, points: asset.points || 0, sprite: asset.sprite });
+    }
+
+    function update() {
+      if (keys.ArrowLeft || keys.a || touchLeft) player.x -= player.speed;
+      if (keys.ArrowRight || keys.d || touchRight) player.x += player.speed;
+      if (player.x < 0) player.x = 0;
+      if (player.x + player.width > canvas.width) player.x = canvas.width - player.width;
+      for (let i = fallingObjects.length - 1; i >= 0; i--) {
+        const obj = fallingObjects[i];
+        obj.y += obj.speed;
+        if (obj.y + obj.height >= canvas.height - groundHeight) { playSound('impact'); fallingObjects.splice(i, 1); continue; }
+        if (player.x < obj.x + obj.width && player.x + player.width > obj.x && player.y < obj.y + obj.height && player.y + player.height > obj.y) {
+          if (obj.type === 'prize') { score += obj.points; playSound('prize'); } else if (obj.type === 'obstacle') { lives--; playSound('obstacle'); }
+          fallingObjects.splice(i, 1);
+        }
+      }
+      if (Math.random() < 0.018) spawnObject();
+      if (lives <= 0) {
+        gameState = 'gameOver'; playSound('gameOver');
+        if (score > highScore) { highScore = score; localStorage.setItem('panjatPinangHighScore', highScore); }
+        finalScoreEl.textContent = `Skor Akhir: ${score}`;
+        highScoreEndEl.textContent = `Skor Tertinggi: ${highScore}`;
+        gameOverScreen.classList.remove('hidden');
+        cancelAnimationFrame(gameLoop);
+      }
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#8B4513';
+      const poleWidth = canvas.width * 0.1;
+      ctx.fillRect(canvas.width / 2 - poleWidth / 2, 0, poleWidth, canvas.height);
+      ctx.fillStyle = '#228B22';
+      ctx.fillRect(0, canvas.height - groundHeight, canvas.width, groundHeight);
+      ctx.fillStyle = '#FF0000';
+      ctx.fillRect(player.x, player.y, player.width, player.height / 2);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(player.x, player.y + player.height / 2, player.width, player.height / 2);
+      fallingObjects.forEach(obj => obj.sprite(ctx, obj.x, obj.y, obj.width, obj.height));
+      ctx.fillStyle = 'white';
+      ctx.font = `${canvas.width * 0.05}px 'Press-Start-2P'`;
+      ctx.textAlign = 'left';
+      ctx.fillText(`Skor: ${score}`, 10, 30);
+      ctx.textAlign = 'right';
+      ctx.fillText('❤️'.repeat(lives), canvas.width - 10, 30);
+    }
+
+    function mainLoop() {
+      if (gameState === 'playing') {
+        update();
+        draw();
+        gameLoop = requestAnimationFrame(mainLoop);
+      }
+    }
+
+    // PERUBAHAN: Fungsi ini sekarang hanya memulai game setelah video selesai
+    function startGame() {
+      // videoContainer.classList.add('hidden'); 
+      init();
+      videoContainer.style.display = 'hidden';
+      gameState = 'playing';
+      gameOverScreen.classList.add('hidden');
+      mainLoop();
+    }
+
+    function playIntro() {
+      initAudio();
+      playSound('click');
+      startScreen.classList.add('hidden');
+      // videoContainer.classList.remove('hidden');
+      videoContainer.style.display = 'block';
+      introVideo.play()
+        .catch(error => {
+          console.log("Autoplay video gagal, memulai game secara langsung:", error);
+          startGame(); // Jika autoplay gagal, langsung mulai game
+        }).then(() => {
+          setTimeout(function () {
+            videoContainer.style.display = 'none';
+          }, 8000)
+        });
+    }
+
+    function drawLegend() {
+      const legendItems = { 'legend-kado': assets.kado, 'legend-buku': assets.buku, 'legend-sandal': assets.sandal, 'legend-oli': assets.oli, 'legend-batu': assets.batu };
+      for (const id in legendItems) {
+        const canvasEl = document.getElementById(id);
+        if (canvasEl) {
+          const legendCtx = canvasEl.getContext('2d');
+          const asset = legendItems[id];
+          asset.sprite(legendCtx, 0, 0, canvasEl.width, canvasEl.height);
+        }
+      }
+    }
+
+    // PERUBAHAN: Tombol start sekarang memutar intro
+    startButton.addEventListener('click', playIntro);
+    retryButton.addEventListener('click', startGame); // Tombol coba lagi langsung memulai game
+    // PENAMBAHAN: Event listener untuk saat video selesai
+    introVideo.addEventListener('ended', startGame);
+
+    window.addEventListener('keydown', (e) => { if (keys.hasOwnProperty(e.key)) keys[e.key] = true; });
+    window.addEventListener('keyup', (e) => { if (keys.hasOwnProperty(e.key)) keys[e.key] = false; });
+    canvas.addEventListener('touchstart', (e) => { e.preventDefault(); initAudio(); handleTouch(e.touches); }, { passive: false });
+    canvas.addEventListener('touchmove', (e) => { e.preventDefault(); handleTouch(e.touches); }, { passive: false });
+    canvas.addEventListener('touchend', (e) => { e.preventDefault(); touchLeft = false; touchRight = false; }, { passive: false });
+
+    function handleTouch(touches) {
+      touchLeft = false; touchRight = false;
+      for (let i = 0; i < touches.length; i++) {
+        const touchX = touches[i].clientX - canvas.getBoundingClientRect().left;
+        if (touchX < canvas.width / 2) touchLeft = true;
+        else touchRight = true;
+      }
+    }
+
+    init();
+    drawLegend();
   </script>
 </body>
 
