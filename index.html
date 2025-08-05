@@ -56,7 +56,7 @@
       background-color: rgba(0, 0, 0, 0.7);
       display: flex;
       flex-direction: column;
-      justify-content: center;
+      justify-content: space-around;
       align-items: center;
       text-align: center;
       padding: 20px;
@@ -64,8 +64,9 @@
     }
 
     .game-screen h1 {
-      font-size: 2.5em;
-      margin-bottom: 20px;
+      font-size: 2em;
+      margin-top: 10%;
+      margin-bottom: 0;
       color: #FFD700;
       /* Warna emas */
       text-shadow: 4px 4px 0px #C00;
@@ -110,6 +111,42 @@
       transform: translate(6px, 6px);
     }
 
+    #legend {
+      width: 90%;
+      padding: 15px;
+      background-color: rgba(174, 174, 174, 0.6);
+      border-radius: 10px;
+      border: 2px solid #fff;
+    }
+
+    .legend-category {
+      margin-bottom: 15px;
+    }
+
+    .legend-category:last-child {
+      margin-bottom: 0;
+    }
+
+    .legend-category h3 {
+      font-size: 0.8em;
+      margin: 0 0 10px 0;
+      text-decoration: underline;
+    }
+
+    .legend-icons {
+      display: flex;
+      justify-content: center;
+      gap: 15px;
+    }
+
+    .legend-icons canvas {
+      width: 40px;
+      height: 40px;
+      background-color: transparent;
+      /* border: 1px solid #555; */
+      border-radius: 5px;
+    }
+
     /* Sembunyikan layar secara default */
     .hidden {
       display: none;
@@ -125,6 +162,25 @@
     <!-- Layar Awal -->
     <div id="startScreen" class="game-screen">
       <h1>Tangkap Hadiah<br>Panjat Pinang</h1>
+
+      <div id="legend">
+        <div class="legend-category">
+          <h3>TANGKAP INI (+10 POIN)</h3>
+          <div class="legend-icons">
+            <canvas id="legend-kado" width="40" height="40"></canvas>
+            <canvas id="legend-buku" width="40" height="40"></canvas>
+            <canvas id="legend-sandal" width="40" height="40"></canvas>
+          </div>
+        </div>
+        <div class="legend-category">
+          <h3>HINDARI INI (-1 NYAWA)</h3>
+          <div class="legend-icons">
+            <canvas id="legend-oli" width="40" height="40"></canvas>
+            <canvas id="legend-batu" width="40" height="40"></canvas>
+          </div>
+        </div>
+      </div>
+
       <p id="highScoreStart">Skor Tertinggi: 0</p>
       <div id="startButton" class="button">MULAI</div>
     </div>
@@ -164,35 +220,22 @@
     let player, fallingObjects;
     let gameState = 'start'; // 'start', 'playing', 'gameOver'
 
-    // Variabel untuk kontrol sentuh
     let touchLeft = false;
     let touchRight = false;
+    const keys = { ArrowLeft: false, ArrowRight: false, a: false, d: false };
 
-    // Variabel untuk kontrol keyboard
-    const keys = {
-      ArrowLeft: false,
-      ArrowRight: false,
-      a: false,
-      d: false,
-    };
-
-    // Audio Context untuk efek suara 8-bit
     let audioCtx;
     function initAudio() {
-      if (!audioCtx) {
-        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      }
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     }
 
-    // Fungsi untuk membuat efek suara sederhana
     function playSound(type) {
       if (!audioCtx) return;
-
       const oscillator = audioCtx.createOscillator();
       const gainNode = audioCtx.createGain();
       oscillator.connect(gainNode);
       gainNode.connect(audioCtx.destination);
-      gainNode.gain.setValueAtTime(0.1, audioCtx.currentTime); // Volume
+      gainNode.gain.setValueAtTime(0.1, audioCtx.currentTime);
 
       switch (type) {
         case 'prize':
@@ -216,186 +259,108 @@
           oscillator.frequency.setValueAtTime(440, audioCtx.currentTime);
           gainNode.gain.exponentialRampToValueAtTime(0.00001, audioCtx.currentTime + 0.1);
           break;
-        // PENAMBAHAN: Suara untuk objek yang menabrak tanah
         case 'impact':
           oscillator.type = 'sawtooth';
-          oscillator.frequency.setValueAtTime(100, audioCtx.currentTime); // Frekuensi rendah untuk suara "thud"
+          oscillator.frequency.setValueAtTime(100, audioCtx.currentTime);
           gainNode.gain.exponentialRampToValueAtTime(0.00001, audioCtx.currentTime + 0.2);
           break;
       }
-
       oscillator.start();
       oscillator.stop(audioCtx.currentTime + 1);
     }
 
-    // Definisi objek-objek dalam game
     const playerWidth = canvas.width * 0.15;
     const playerHeight = canvas.height * 0.05;
     const groundHeight = canvas.height * 0.08;
 
-    // Fungsi untuk menggambar sprite 8-bit sederhana
-    function drawPixelArt(x, y, size, pixels) {
+    function drawPixelArt(targetCtx, x, y, size, pixels) {
       const pixelSize = size / pixels.length;
       for (let row = 0; row < pixels.length; row++) {
         for (let col = 0; col < pixels[row].length; col++) {
           if (pixels[row][col]) {
-            ctx.fillStyle = pixels[row][col];
-            ctx.fillRect(x + col * pixelSize, y + row * pixelSize, pixelSize, pixelSize);
+            targetCtx.fillStyle = pixels[row][col];
+            targetCtx.fillRect(x + col * pixelSize, y + row * pixelSize, pixelSize, pixelSize);
           }
         }
       }
     }
 
-    // Aset visual untuk hadiah dan rintangan
     const assets = {
       kado: {
-        type: 'prize',
-        points: 10,
-        sprite: (x, y, w, h) => {
-          const pixels = [
-            [0, '#FFFF00', '#FFFF00', 0, 0],
-            ['#FF00FF', '#FF00FF', '#FF00FF', '#FF00FF', '#FF00FF'],
-            ['#FF00FF', '#FFFF00', '#FFFF00', '#FF00FF', '#FF00FF'],
-            ['#FF00FF', '#FF00FF', '#FF00FF', '#FF00FF', '#FF00FF'],
-            ['#FF00FF', '#FF00FF', '#FF00FF', '#FF00FF', '#FF00FF']
-          ];
-          drawPixelArt(x, y, w, pixels);
-        }
+        type: 'prize', points: 10,
+        sprite: (targetCtx, x, y, w, h) => drawPixelArt(targetCtx, x, y, w, [
+          [0, '#FFFF00', '#FFFF00', 0, 0], ['#FF00FF', '#FF00FF', '#FF00FF', '#FF00FF', '#FF00FF'], ['#FF00FF', '#FFFF00', '#FFFF00', '#FF00FF', '#FF00FF'], ['#FF00FF', '#FF00FF', '#FF00FF', '#FF00FF', '#FF00FF'], ['#FF00FF', '#FF00FF', '#FF00FF', '#FF00FF', '#FF00FF']
+        ])
       },
       buku: {
-        type: 'prize',
-        points: 10,
-        sprite: (x, y, w, h) => {
-          const pixels = [
-            ['#00BFFF', '#00BFFF', '#00BFFF', '#00BFFF'],
-            ['#00BFFF', '#fff', '#fff', '#00BFFF'],
-            ['#00BFFF', '#fff', '#fff', '#00BFFF'],
-            ['#00BFFF', '#00BFFF', '#00BFFF', '#00BFFF']
-          ];
-          drawPixelArt(x, y, w, pixels);
-        }
+        type: 'prize', points: 10,
+        sprite: (targetCtx, x, y, w, h) => drawPixelArt(targetCtx, x, y, w, [
+          ['#00BFFF', '#00BFFF', '#00BFFF', '#00BFFF'], ['#00BFFF', '#fff', '#fff', '#00BFFF'], ['#00BFFF', '#fff', '#fff', '#00BFFF'], ['#00BFFF', '#00BFFF', '#00BFFF', '#00BFFF']
+        ])
       },
       sandal: {
-        type: 'prize',
-        points: 10,
-        sprite: (x, y, w, h) => {
-          const pixels = [
-            [0, '#FFFF00', '#FFFF00', 0],
-            ['#FFFF00', '#FFFF00', '#FFFF00', '#FFFF00'],
-            ['#FFFF00', '#FFFF00', '#FFFF00', '#FFFF00'],
-            ['#FFFF00', '#FFFF00', '#FFFF00', '#FFFF00']
-          ];
-          drawPixelArt(x, y, w, pixels);
-        }
+        type: 'prize', points: 10,
+        sprite: (targetCtx, x, y, w, h) => drawPixelArt(targetCtx, x, y, w, [
+          [0, '#FFFF00', '#FFFF00', 0], ['#FFFF00', '#FFFF00', '#FFFF00', '#FFFF00'], ['#FFFF00', '#FFFF00', '#FFFF00', '#FFFF00'], ['#FFFF00', '#FFFF00', '#FFFF00', '#FFFF00']
+        ])
       },
       oli: {
         type: 'obstacle',
-        sprite: (x, y, w, h) => {
-          const pixels = [
-            [0, '#222', '#222', 0],
-            ['#444', '#222', '#222', '#444'],
-            ['#444', '#111', '#111', '#444'],
-            ['#444', '#111', '#111', '#444'],
-            [0, '#444', '#444', 0]
-          ];
-          drawPixelArt(x, y, w, pixels);
-        }
+        sprite: (targetCtx, x, y, w, h) => drawPixelArt(targetCtx, x, y, w, [
+          [0, '#222', '#222', 0], ['#444', '#222', '#222', '#444'], ['#444', '#111', '#111', '#444'], ['#444', '#111', '#111', '#444'], [0, '#444', '#444', 0]
+        ])
       },
       batu: {
         type: 'obstacle',
-        sprite: (x, y, w, h) => {
-          const pixels = [
-            [0, '#666', '#666', 0],
-            ['#666', '#444', '#444', '#666'],
-            ['#666', '#444', '#444', '#666'],
-            [0, '#666', '#666', 0]
-          ];
-          drawPixelArt(x, y, w, pixels);
-        }
+        sprite: (targetCtx, x, y, w, h) => drawPixelArt(targetCtx, x, y, w, [
+          [0, '#666', '#666', 0], ['#666', '#444', '#444', '#666'], ['#666', '#444', '#444', '#666'], [0, '#666', '#666', 0]
+        ])
       }
     };
     const assetKeys = Object.keys(assets);
 
-    // Inisialisasi permainan
     function init() {
       score = 0;
       lives = 3;
       highScore = localStorage.getItem('panjatPinangHighScore') || 0;
-
       highScoreStartEl.textContent = `Skor Tertinggi: ${highScore}`;
       highScoreEndEl.textContent = `Skor Tertinggi: ${highScore}`;
-
       player = {
         x: canvas.width / 2 - playerWidth / 2,
         y: canvas.height - groundHeight - playerHeight,
-        width: playerWidth,
-        height: playerHeight,
+        width: playerWidth, height: playerHeight,
         speed: canvas.width * 0.015,
       };
-
       fallingObjects = [];
-
       Object.keys(keys).forEach(key => keys[key] = false);
-      touchLeft = false;
-      touchRight = false;
+      touchLeft = false; touchRight = false;
     }
 
-    // Fungsi untuk memunculkan objek baru
     function spawnObject() {
       const size = canvas.width * 0.1;
       const x = Math.random() * (canvas.width - size);
       const speed = (canvas.height * 0.002) + Math.random() * (canvas.height * 0.003);
-
       const randomAssetKey = assetKeys[Math.floor(Math.random() * assetKeys.length)];
       const asset = assets[randomAssetKey];
-
-      fallingObjects.push({
-        x: x,
-        y: -size,
-        width: size,
-        height: size,
-        speed: speed,
-        type: asset.type,
-        points: asset.points || 0,
-        sprite: asset.sprite
-      });
+      if (!asset) return;
+      fallingObjects.push({ x, y: -size, width: size, height: size, speed, type: asset.type, points: asset.points || 0, sprite: asset.sprite });
     }
 
-    // Memperbarui posisi dan status objek
     function update() {
-      // Gerakkan pemain
-      if (keys.ArrowLeft || keys.a || touchLeft) {
-        player.x -= player.speed;
-      }
-      if (keys.ArrowRight || keys.d || touchRight) {
-        player.x += player.speed;
-      }
-
-      // Batasi pergerakan pemain di dalam canvas
+      if (keys.ArrowLeft || keys.a || touchLeft) player.x -= player.speed;
+      if (keys.ArrowRight || keys.d || touchRight) player.x += player.speed;
       if (player.x < 0) player.x = 0;
-      if (player.x + player.width > canvas.width) {
-        player.x = canvas.width - player.width;
-      }
+      if (player.x + player.width > canvas.width) player.x = canvas.width - player.width;
 
-      // Perbarui posisi objek yang jatuh
       for (let i = fallingObjects.length - 1; i >= 0; i--) {
         const obj = fallingObjects[i];
         obj.y += obj.speed;
-
-        // PERUBAHAN: Cek jika objek menyentuh tanah
         if (obj.y + obj.height >= canvas.height - groundHeight) {
-          playSound('impact'); // Mainkan suara tumbukan
-          fallingObjects.splice(i, 1); // Hapus objek
-          continue; // Lanjutkan ke iterasi berikutnya agar tidak dicek lagi
+          playSound('impact');
+          fallingObjects.splice(i, 1);
+          continue;
         }
-
-        // Deteksi tubrukan dengan pemain
-        if (
-          player.x < obj.x + obj.width &&
-          player.x + player.width > obj.x &&
-          player.y < obj.y + obj.height &&
-          player.y + player.height > obj.y
-        ) {
+        if (player.x < obj.x + obj.width && player.x + player.width > obj.x && player.y < obj.y + obj.height && player.y + player.height > obj.y) {
           if (obj.type === 'prize') {
             score += obj.points;
             playSound('prize');
@@ -406,13 +371,7 @@
           fallingObjects.splice(i, 1);
         }
       }
-
-      // Atur kemunculan objek baru
-      if (Math.random() < 0.018) {
-        spawnObject();
-      }
-
-      // Cek kondisi game over
+      if (Math.random() < 0.018) spawnObject();
       if (lives <= 0) {
         gameState = 'gameOver';
         playSound('gameOver');
@@ -427,46 +386,30 @@
       }
     }
 
-    // Menggambar semua elemen ke canvas
     function draw() {
-      // Bersihkan canvas
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-      // Gambar latar belakang (tiang pinang)
-      ctx.fillStyle = '#8B4513'; // Coklat
+      ctx.fillStyle = '#8B4513';
       const poleWidth = canvas.width * 0.1;
       ctx.fillRect(canvas.width / 2 - poleWidth / 2, 0, poleWidth, canvas.height);
-
-      // Gambar tanah
-      ctx.fillStyle = '#228B22'; // ForestGreen
+      ctx.fillStyle = '#228B22';
       ctx.fillRect(0, canvas.height - groundHeight, canvas.width, groundHeight);
 
-      // Gambar pemain (baju merah putih)
-      ctx.fillStyle = '#FF0000'; // Merah
+      // Gambar pemain (blok merah-putih)
+      ctx.fillStyle = '#FF0000';
       ctx.fillRect(player.x, player.y, player.width, player.height / 2);
-      ctx.fillStyle = '#FFFFFF'; // Putih
+      ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(player.x, player.y + player.height / 2, player.width, player.height / 2);
 
-      // Gambar objek yang jatuh
-      fallingObjects.forEach(obj => {
-        obj.sprite(obj.x, obj.y, obj.width, obj.height);
-      });
+      fallingObjects.forEach(obj => obj.sprite(ctx, obj.x, obj.y, obj.width, obj.height));
 
-      // Gambar UI (Skor dan Nyawa)
       ctx.fillStyle = 'white';
-      ctx.font = `${canvas.width * 0.05}px 'Press Start 2P'`;
+      ctx.font = `${canvas.width * 0.05}px 'Press-Start-2P'`;
       ctx.textAlign = 'left';
       ctx.fillText(`Skor: ${score}`, 10, 30);
-
       ctx.textAlign = 'right';
-      let hearts = '';
-      for (let i = 0; i < lives; i++) {
-        hearts += '❤️';
-      }
-      ctx.fillText(hearts, canvas.width - 10, 30);
+      ctx.fillText('❤️'.repeat(lives), canvas.width - 10, 30);
     }
 
-    // Loop utama permainan
     function mainLoop() {
       if (gameState === 'playing') {
         update();
@@ -475,7 +418,6 @@
       }
     }
 
-    // Fungsi untuk memulai permainan
     function startGame() {
       initAudio();
       playSound('click');
@@ -486,53 +428,45 @@
       mainLoop();
     }
 
-    // Event Listeners
-    startButton.addEventListener('click', startGame);
-    retryButton.addEventListener('click', startGame);
+    // PENAMBAHAN: Fungsi untuk menggambar ikon di legenda
+    function drawLegend() {
+      const legendItems = {
+        'legend-kado': assets.kado,
+        'legend-buku': assets.buku,
+        'legend-sandal': assets.sandal,
+        'legend-oli': assets.oli,
+        'legend-batu': assets.batu,
+      };
 
-    // Kontrol Keyboard
-    window.addEventListener('keydown', (e) => {
-      if (keys.hasOwnProperty(e.key)) {
-        keys[e.key] = true;
-      }
-    });
-    window.addEventListener('keyup', (e) => {
-      if (keys.hasOwnProperty(e.key)) {
-        keys[e.key] = false;
-      }
-    });
-
-    // Kontrol Sentuh
-    canvas.addEventListener('touchstart', (e) => {
-      e.preventDefault();
-      initAudio(); // Inisialisasi audio saat interaksi pertama
-      handleTouch(e.touches);
-    }, { passive: false });
-    canvas.addEventListener('touchmove', (e) => {
-      e.preventDefault();
-      handleTouch(e.touches);
-    }, { passive: false });
-    canvas.addEventListener('touchend', (e) => {
-      e.preventDefault();
-      touchLeft = false;
-      touchRight = false;
-    }, { passive: false });
-
-    function handleTouch(touches) {
-      touchLeft = false;
-      touchRight = false;
-      for (let i = 0; i < touches.length; i++) {
-        const touchX = touches[i].clientX - canvas.getBoundingClientRect().left;
-        if (touchX < canvas.width / 2) {
-          touchLeft = true;
-        } else {
-          touchRight = true;
+      for (const id in legendItems) {
+        const canvasEl = document.getElementById(id);
+        if (canvasEl) {
+          const legendCtx = canvasEl.getContext('2d');
+          const asset = legendItems[id];
+          asset.sprite(legendCtx, 0, 0, canvasEl.width, canvasEl.height);
         }
       }
     }
 
-    // Tampilkan layar awal saat pertama kali dimuat
+    startButton.addEventListener('click', startGame);
+    retryButton.addEventListener('click', startGame);
+    window.addEventListener('keydown', (e) => { if (keys.hasOwnProperty(e.key)) keys[e.key] = true; });
+    window.addEventListener('keyup', (e) => { if (keys.hasOwnProperty(e.key)) keys[e.key] = false; });
+    canvas.addEventListener('touchstart', (e) => { e.preventDefault(); initAudio(); handleTouch(e.touches); }, { passive: false });
+    canvas.addEventListener('touchmove', (e) => { e.preventDefault(); handleTouch(e.touches); }, { passive: false });
+    canvas.addEventListener('touchend', (e) => { e.preventDefault(); touchLeft = false; touchRight = false; }, { passive: false });
+
+    function handleTouch(touches) {
+      touchLeft = false; touchRight = false;
+      for (let i = 0; i < touches.length; i++) {
+        const touchX = touches[i].clientX - canvas.getBoundingClientRect().left;
+        if (touchX < canvas.width / 2) touchLeft = true;
+        else touchRight = true;
+      }
+    }
+
     init();
+    drawLegend(); // Panggil fungsi untuk menggambar legenda saat halaman dimuat
   </script>
 </body>
 
